@@ -21,7 +21,6 @@ use bmfont_rs::Padding;
 use bmfont_rs::Spacing;
 use bmfont_rs::{ANSI, Char, Charset, Common, Font, Info};
 use byteorder::ByteOrder;
-use glam::Quat;
 use pathdiff::diff_paths;
 use serde_json::{Value, json};
 
@@ -31,8 +30,7 @@ use cockpit::{Line, OS, OS_SPRITE_SIZE, OSSprite};
 use eff::{EFP, LID, UV};
 use lmt::{LMT, LoopMode};
 use lsq::LSQ;
-use obj::OBJ;
-use obj::{ModelConfig, ModelConfigDB};
+use obj::{ModelConfig, ModelConfigDB, OBJ};
 use ppd::PPD;
 use stg::Mission;
 use text::{import_translations, write_translations_to_csv};
@@ -49,7 +47,7 @@ use wep::{ProjectileCollider, Weapon, WeaponEffects, WeaponFile, WeaponType};
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
 
 use glam::f32::Vec3A as Vec3; // Vec3A is 16-bytes so that it can function with SIMD
-use glam::{U8Vec4, UVec2, Vec2, Vec4Swizzles};
+use glam::{Quat, U8Vec4, UVec2, Vec2, Vec4Swizzles};
 
 pub const TITLE_PREFIX: &str = "loc";
 pub const TITLE_ID: u32 = 0x43430009;
@@ -2190,6 +2188,7 @@ pub fn unpack(
                     }
                 }
 
+                let rotate_left_90_array = rotate_left_90.to_array();
                 let mut node_metas: BTreeMap<usize, Value> = BTreeMap::new();
                 if file_index >= 88 && file_index <= 95 {
                     // M2 Chassis
@@ -2197,7 +2196,8 @@ pub fn unpack(
                         node_metas.insert(i, json!({"armor": true}));
                     }
                     for i in [29, 37] {
-                        node_metas.insert(i, json!({"armor": true, "muzzle": true}));
+                        node_metas
+                            .insert(i, json!({"armor": true, "muzzle": rotate_left_90_array}));
                     }
                     node_metas.insert(36, json!({"recoil": [0.0, 0.0, -5.0]}));
                 } else if file_index >= 368 && file_index <= 375 {
@@ -2206,7 +2206,7 @@ pub fn unpack(
                 } else if file_index >= 96 && file_index <= 103 {
                     // M3 Chassis
                     for i in [9, 16] {
-                        node_metas.insert(i, json!({"muzzle": true}));
+                        node_metas.insert(i, json!({"muzzle": rotate_left_90_array}));
                     }
                 }
 

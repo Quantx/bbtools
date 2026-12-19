@@ -1,3 +1,4 @@
+use std::f32;
 use std::ffi::CString;
 use std::fs::File;
 use std::io::BufRead;
@@ -160,7 +161,7 @@ pub struct WeaponData {
     weight: u8,
     fire_probability: u8,
     fire_damage: u8,
-    tracking: u8,
+    _tracking: u8,
     volley_spread: f32,
     muzzle_offset: Vec2,
     recoil: f32,
@@ -169,7 +170,15 @@ pub struct WeaponData {
     pub category: u8,
     _flying_effect: u8,
     muzzle_count: U8Vec2,
+
+    // Extra data derived from hardcoded engine values
     mech_recoil: bool,
+    sniper_scope: bool,
+
+    tracking_mode: u8, // Tracking mode: 0 = None, 1 = With lock-on, 2 = Automatic
+    tracking_rotation_rate: f32, // The turn rate in rad/sec
+    tracking_lock_angle: f32, // The absolute angle between the target and the projetile's headeing
+    tracking_chaff_range: f32,
 }
 
 impl WeaponData {
@@ -212,17 +221,58 @@ impl WeaponData {
         let fire_damage = LittleEndian::read_u16(&buf[58..60]);
         assert!(fire_damage <= u8::MAX as u16);
 
+        let tracking = buf[61];
+
+        let tracking_mode: u8; // Tracking mode: 0 = None, 1 = With lock-on, 2 = Automatic
+        let tracking_rotation_rate: f32; // The turn rate in rad/sec
+        let tracking_lock_angle: f32; // The absolute angle between the target and the projetile's headeing
+        let tracking_chaff_range: f32;
+
+        match tracking {
+            0 => {
+                tracking_mode = 0;
+                tracking_rotation_rate = 0.0;
+                tracking_lock_angle = f32::consts::PI;
+                tracking_chaff_range = 0.0;
+            }
+            1 => {
+                tracking_mode = 1;
+                tracking_rotation_rate = 4.0f32.to_radians();
+                tracking_lock_angle = 45.0f32.to_radians();
+                tracking_chaff_range = 800.0;
+            }
+            2 => {
+                tracking_mode = 1;
+                tracking_rotation_rate = 16.0f32.to_radians();
+                tracking_lock_angle = 45.0f32.to_radians();
+                tracking_chaff_range = 800.0;
+            }
+            3 => {
+                tracking_mode = 1;
+                tracking_rotation_rate = 30.0f32.to_radians();
+                tracking_lock_angle = 60.0f32.to_radians();
+                tracking_chaff_range = 640.0;
+            }
+            5 => {
+                tracking_mode = 1;
+                tracking_rotation_rate = 240.0f32.to_radians();
+                tracking_lock_angle = 144.0f32.to_radians();
+                tracking_chaff_range = 800.0;
+            }
+            _ => unimplemented!("unknown tracking mode!"),
+        }
+
         return WeaponData {
             id: id as u8,
             initial_velocity: LittleEndian::read_f32(&buf[4..8]),
             boost_max: LittleEndian::read_f32(&buf[8..12]),
-            boost_rate: LittleEndian::read_f32(&buf[12..16]),
+            boost_rate: LittleEndian::read_f32(&buf[12..16]).powf(fps),
             gravity_acceleration: LittleEndian::read_f32(&buf[16..20]),
             torso_turn_rate: LittleEndian::read_f32(&buf[20..24]) * fps,
             damage_range,
             range_max: LittleEndian::read_f32(&buf[28..32]),
             range_min: LittleEndian::read_f32(&buf[32..36]),
-            damage_max: damage_max,
+            damage_max,
             rapid_fire: LittleEndian::read_u16(&buf[38..40]).max(1),
             firing_interval: LittleEndian::read_u16(&buf[40..42]) as f32 * spf,
             reload_interval: LittleEndian::read_u16(&buf[42..44]) as f32 * spf,
@@ -231,11 +281,11 @@ impl WeaponData {
             impact_effect: buf[49],
             projectile_count: LittleEndian::read_u16(&buf[50..52]),
             magazine_count: magazine_count as u8,
-            damage_min: damage_min,
+            damage_min,
             weight: buf[56],
             fire_probability: buf[57],
             fire_damage: fire_damage as u8,
-            tracking: buf[61],
+            _tracking: tracking,
             volley_spread: (LittleEndian::read_u16(&buf[62..64]) as f32).to_radians(),
             muzzle_offset: Vec2::new(
                 LittleEndian::read_f32(&buf[64..68]),
@@ -247,7 +297,14 @@ impl WeaponData {
             category,
             _flying_effect: buf[81],
             muzzle_count: U8Vec2::new(buf[82], buf[83]),
+
             mech_recoil: buf[81] == 20, // Flying type == Rail
+            sniper_scope: false,
+
+            tracking_mode,
+            tracking_rotation_rate,
+            tracking_lock_angle,
+            tracking_chaff_range,
         };
     }
 
@@ -345,7 +402,7 @@ impl WeaponFile {
         let cwep_buf = &weapons_buf[swep_buf_end..cwep_buf_end];
 
         let mut mweps = WeaponData::import_multiple(mwep_buf, scale, fps);
-        let sweps = WeaponData::import_multiple(swep_buf, scale, fps);
+        let mut sweps = WeaponData::import_multiple(swep_buf, scale, fps);
         let cweps = WeaponData::import_multiple(cwep_buf, scale, fps);
 
         /* Weapon Fixups */
@@ -355,9 +412,15 @@ impl WeaponFile {
         mweps[3].muzzle_count = U8Vec2::ONE;
         mweps[3].muzzle_offset = Vec2::ZERO;
 
+        mweps[6].sniper_scope = true;
+        mweps[11].sniper_scope = true;
+
         mweps[19].muzzle_offset.y *= -1.0;
 
         mweps[20].muzzle_offset.y *= -1.0;
+
+        sweps[25].tracking_mode = 2;
+        sweps[31].tracking_mode = 2;
 
         /*** Read Trails Data ***/
         let trail_type_count = LittleEndian::read_u32(&trails_buf[0..4]) as usize;
@@ -425,6 +488,7 @@ pub struct Weapon {
     pub weapon_modcfg: ModelConfigFlags,
     projectile_modcfg: ModelConfig,
     projectile_collider: ProjectileCollider,
+    use_sabot: bool,
 }
 
 impl Weapon {
@@ -558,6 +622,7 @@ impl Weapon {
                 display_name: weapon_names[id].clone(),
                 name_text,
                 description_text,
+                use_sabot: projectile_modcfg.model == 1198,
             });
         }
 
@@ -645,6 +710,8 @@ impl Weapon {
             writer.write_u8(self.data.id)?;
             writer.write_u8(self.wep_type as u8)?;
 
+            writer.write_u8(self.use_sabot as u8)?;
+
             let projectile_path = model_path_fn(self.projectile_modcfg.model as usize);
             write_godot_path(&projectile_path, &mut writer)?;
 
@@ -698,9 +765,7 @@ impl Weapon {
             // Categories
             writer.write_u8(self.data.category)?;
             writer.write_u8(self.data.damage_type)?;
-            writer.write_u8(self.data.tracking)?;
             writer.write_u8(self.data.impact_effect)?;
-            //writer.write_u8(self.data.flying_effect)?; // Unused
 
             // Weapon Cockpit Name
             write_pascal_string(&self.display_name, &mut writer)?;
@@ -708,6 +773,7 @@ impl Weapon {
             // Mech Data
             writer.write_f32::<LittleEndian>(self.data.torso_turn_rate)?;
             writer.write_u8(self.data.weight)?;
+            writer.write_u8(self.data.sniper_scope as u8)?;
 
             // Muzzle Data
             writer.write_u8(self.data.muzzle_count.x)?;
@@ -748,6 +814,12 @@ impl Weapon {
 
             writer.write_u8(self.data.fire_probability)?;
             writer.write_u8(self.data.fire_damage)?;
+
+            // Projectile Tracking
+            writer.write_u8(self.data.tracking_mode)?;
+            writer.write_f32::<LittleEndian>(self.data.tracking_rotation_rate)?;
+            writer.write_f32::<LittleEndian>(self.data.tracking_lock_angle)?;
+            writer.write_f32::<LittleEndian>(self.data.tracking_chaff_range)?;
         }
         weapon_path.pop();
 
