@@ -228,38 +228,46 @@ impl WeaponData {
         let tracking_lock_angle: f32; // The absolute angle between the target and the projetile's headeing
         let tracking_chaff_range: f32;
 
-        match tracking {
-            0 => {
-                tracking_mode = 0;
-                tracking_rotation_rate = 0.0;
-                tracking_lock_angle = f32::consts::PI;
-                tracking_chaff_range = 0.0;
+        if category == 4 {
+            // Mortar
+            tracking_mode = 1;
+            tracking_rotation_rate = 45.0f32.to_radians(); // This value was hand picked as the game use 3600 which is insane
+            tracking_lock_angle = f32::consts::PI;
+            tracking_chaff_range = 800.0;
+        } else {
+            match tracking {
+                0 => {
+                    tracking_mode = 0;
+                    tracking_rotation_rate = 0.0;
+                    tracking_lock_angle = f32::consts::PI;
+                    tracking_chaff_range = 0.0;
+                }
+                1 => {
+                    tracking_mode = 1;
+                    tracking_rotation_rate = 4.0f32.to_radians();
+                    tracking_lock_angle = 45.0f32.to_radians();
+                    tracking_chaff_range = 800.0;
+                }
+                2 => {
+                    tracking_mode = 1;
+                    tracking_rotation_rate = 16.0f32.to_radians();
+                    tracking_lock_angle = 45.0f32.to_radians();
+                    tracking_chaff_range = 800.0;
+                }
+                3 => {
+                    tracking_mode = 1;
+                    tracking_rotation_rate = 30.0f32.to_radians();
+                    tracking_lock_angle = 60.0f32.to_radians();
+                    tracking_chaff_range = 640.0;
+                }
+                5 => {
+                    tracking_mode = 1;
+                    tracking_rotation_rate = 240.0f32.to_radians();
+                    tracking_lock_angle = 144.0f32.to_radians();
+                    tracking_chaff_range = 800.0;
+                }
+                _ => unimplemented!("unknown tracking mode!"),
             }
-            1 => {
-                tracking_mode = 1;
-                tracking_rotation_rate = 4.0f32.to_radians();
-                tracking_lock_angle = 45.0f32.to_radians();
-                tracking_chaff_range = 800.0;
-            }
-            2 => {
-                tracking_mode = 1;
-                tracking_rotation_rate = 16.0f32.to_radians();
-                tracking_lock_angle = 45.0f32.to_radians();
-                tracking_chaff_range = 800.0;
-            }
-            3 => {
-                tracking_mode = 1;
-                tracking_rotation_rate = 30.0f32.to_radians();
-                tracking_lock_angle = 60.0f32.to_radians();
-                tracking_chaff_range = 640.0;
-            }
-            5 => {
-                tracking_mode = 1;
-                tracking_rotation_rate = 240.0f32.to_radians();
-                tracking_lock_angle = 144.0f32.to_radians();
-                tracking_chaff_range = 800.0;
-            }
-            _ => unimplemented!("unknown tracking mode!"),
         }
 
         return WeaponData {
